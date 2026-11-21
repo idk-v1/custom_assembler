@@ -172,6 +172,8 @@ int main(int argc, char** argv)
 								{
 									instr.params[1] = instr.params[0];
 								}
+								else
+									printf("Missing parameter for %s\n", tokens[0].data());
 							}
 							else if (tmpl.flags.type1 == TYPE_ROM)
 							{
@@ -179,6 +181,8 @@ int main(int argc, char** argv)
 									instr.params[1] = labels[tokens[2]];
 								else if (tmpl.flags.dupl1)
 									instr.params[1] = instr.params[0];
+								else
+									printf("Missing parameter for %s\n", tokens[0].data());
 							}
 							else if (tmpl.flags.type1 == TYPE_NUM)
 							{
@@ -186,6 +190,8 @@ int main(int argc, char** argv)
 									instr.params[1] = std::stoull(tokens[2]);
 								else if (tmpl.flags.dupl1)
 									instr.params[1] = instr.params[0];
+								else
+									printf("Missing parameter for %s\n", tokens[0].data());
 							}
 							if (tmpl.paramCount >= 3)
 							{
@@ -201,6 +207,8 @@ int main(int argc, char** argv)
 									{
 										instr.params[2] = instr.params[0];
 									}
+									else
+										printf("Missing parameter for %s\n", tokens[0].data());
 								}
 								else if (tmpl.flags.type2 == TYPE_ROM)
 								{
@@ -208,6 +216,8 @@ int main(int argc, char** argv)
 										instr.params[2] = labels[tokens[3]];
 									else if (tmpl.flags.dupl1)
 										instr.params[2] = instr.params[0];
+									else
+										printf("Missing parameter for %s\n", tokens[0].data());
 								}
 								else if (tmpl.flags.type2 == TYPE_NUM)
 								{
@@ -215,10 +225,14 @@ int main(int argc, char** argv)
 										instr.params[2] = std::stoull(tokens[3]);
 									else if (tmpl.flags.dupl1)
 										instr.params[2] = instr.params[0];
+									else
+										printf("Missing parameter for %s\n", tokens[0].data());
 								}
 							}
 						}
 					}
+					else if (tmpl.paramCount >= 1)
+						printf("Missing parameter for %s\n", tokens[0].data());
 					linesOut.push_back(instr);
 				}
 				else
