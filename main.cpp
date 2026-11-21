@@ -247,7 +247,7 @@ int main(int argc, char** argv)
 			}
 			else if (argc >= 3 && printHex0x)
 			{
-				printf("0x%02zX 0x%02hhX 0x%02zX 0x%02zX\n",
+				printf("0x%02hhX 0x%02zX 0x%02zX 0x%02zX\n",
 					linesOut[i].opcode,
 					linesOut[i].params[0], 
 					linesOut[i].params[1], 
@@ -264,7 +264,7 @@ int main(int argc, char** argv)
 			}
 			else
 			{
-				printf("%02zX %02hhX %02zX %02zX\n",
+				printf("%02hhX %02zX %02zX %02zX\n",
 					linesOut[i].opcode,
 					linesOut[i].params[0], 
 					linesOut[i].params[1], 
