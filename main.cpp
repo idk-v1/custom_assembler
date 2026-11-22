@@ -2,7 +2,7 @@
 #include <iostream>
 #include <vector>
 #include <string>
-#include <map>
+#include <unordered_map>
 
 typedef uint8_t byte;
 
@@ -32,6 +32,13 @@ struct InstrTmpl
 	byte paramCount;
 	byte opcode;
 	InstrFlags flags;
+};
+
+struct InstrInt
+{
+	std::string opcode;
+	size_t lineNum;
+	std::string params[3];
 };
 
 struct Instr
@@ -74,7 +81,7 @@ int main(int argc, char** argv)
 		return 1;
 	}
 
-	std::map<std::string, InstrTmpl> instrs;
+	std::unordered_map<std::string, InstrTmpl> instrs;
 	instrs["nop"] = InstrTmpl{ 0, 0x00, TYPE_XXX, TYPE_XXX, TYPE_XXX, 0, 0 };
 	instrs["hlt"] = InstrTmpl{ 0, 0x01, TYPE_XXX, TYPE_XXX, TYPE_XXX, 0, 0 };
 	instrs["jmp"] = InstrTmpl{ 1, 0x02, TYPE_ROM, TYPE_XXX, TYPE_XXX, 0, 0 };
@@ -110,8 +117,9 @@ int main(int argc, char** argv)
 	instrs["glb"] = InstrTmpl{ 2, 0x20, TYPE_REG, TYPE_REG, TYPE_XXX, 1, 0 };
 	instrs["isz"] = InstrTmpl{ 1, 0x21, TYPE_REG, TYPE_XXX, TYPE_XXX, 0, 0 };
 
-	std::map<std::string, size_t> variables;
-	std::map<std::string, size_t> labels;
+	std::unordered_map<std::string, size_t> variables;
+	std::unordered_map<std::string, size_t> labels;
+	std::vector<InstrInt> linesInt;
 	std::vector<Instr> linesOut;
 
 	std::ifstream file(argv[1]);
@@ -132,113 +140,114 @@ int main(int argc, char** argv)
 			std::vector<std::string> tokens = tokenize(line);
 			if (tokens.size() == 1 && tokens[0].find(':') == tokens[0].size() - 1) // assume this is label
 			{
-				labels[tokens[0].substr(0, tokens[0].size() - 1)] = linesOut.size();
+				std::string name = tokens[0].substr(0, tokens[0].size() - 1);
+				labels[name] = linesInt.size();
 			}
 			else if (tokens.size())
 			{
-				Instr instr = { 0 };
-				if (instrs.find(tokens[0]) != instrs.end())
+				tokens.resize(4, "");
+				InstrInt instr;
+				instr.lineNum = linesInt.size();
+				instr.opcode = tokens[0];
+				instr.params[0] = tokens[1];
+				instr.params[1] = tokens[2];
+				instr.params[2] = tokens[3];
+				linesInt.push_back(instr);
+			}
+		}
+	}
+
+	for (auto& i : linesInt)
+	{
+		Instr instr = { 0 };
+		if (instrs.find(i.opcode) == instrs.end())
+		{
+			printf("Invalid opcode %llu:%s\n", i.lineNum, i.opcode.data());
+			break;
+		}
+		InstrTmpl tmpl = instrs[i.opcode];
+		instr.opcode = tmpl.opcode;
+
+		if (tmpl.paramCount >= 1)
+		{
+			if (i.params[0] == "")
+			{
+				printf("Missing parameter for %s\n", i.opcode.data());
+			}
+			else
+			{
+				if (tmpl.flags.type0 == TYPE_REG || tmpl.flags.type0 == TYPE_RAM)
 				{
-					InstrTmpl tmpl = instrs[tokens[0]];
-					instr.opcode = tmpl.opcode;
-					instr.lineNum = linesOut.size();
-					if (tmpl.paramCount >= 1 && tokens.size() >= 2)
+					if (variables.find(i.params[0]) == variables.end())
+						variables[i.params[0]] = variables.size();
+					instr.params[0] = variables[i.params[0]];
+				}
+				else if (tmpl.flags.type0 == TYPE_ROM)
+				{
+					instr.params[0] = labels[i.params[0]];
+				}
+				else if (tmpl.flags.type0 == TYPE_NUM)
+				{
+					instr.params[0] = std::stoull(i.params[0]);
+				}
+				if (tmpl.paramCount >= 2)
+				{
+					if (i.params[1] == "")
 					{
-						if (tmpl.flags.type0 == TYPE_REG || tmpl.flags.type0 == TYPE_RAM)
+						if (tmpl.flags.dupl1)
+							instr.params[1] = instr.params[0];
+						else
+							printf("Missing parameter for %s\n", i.opcode.data());
+					}
+					else
+					{
+						if (tmpl.flags.type1 == TYPE_REG || tmpl.flags.type1 == TYPE_RAM)
 						{
-							if (variables.find(tokens[1]) == variables.end())
-								variables[tokens[1]] = variables.size();
-							instr.params[0] = variables[tokens[1]];
+							if (variables.find(i.params[1]) == variables.end())
+								variables[i.params[1]] = variables.size();
+							instr.params[1] = variables[i.params[1]];
 						}
-						else if (tmpl.flags.type0 == TYPE_ROM)
+						else if (tmpl.flags.type1 == TYPE_ROM)
 						{
-							instr.params[0] = labels[tokens[1]];
+							instr.params[1] = labels[i.params[1]];
 						}
-						else if (tmpl.flags.type0 == TYPE_NUM)
+						else if (tmpl.flags.type1 == TYPE_NUM)
 						{
-							instr.params[0] = std::stoull(tokens[1]);
+							instr.params[1] = std::stoull(i.params[1]);
 						}
-						if (tmpl.paramCount >= 2)
+					}
+					if (tmpl.paramCount >= 3)
+					{
+						if (i.params[2] == "")
 						{
-							if (tmpl.flags.type1 == TYPE_REG || tmpl.flags.type1 == TYPE_RAM)
+							if (tmpl.flags.dupl2)
+								instr.params[2] = instr.params[0];
+							else
+								printf("Missing parameter for %s\n", i.opcode.data());
+						}
+						else
+						{
+							if (tmpl.flags.type2 == TYPE_REG || tmpl.flags.type2 == TYPE_RAM)
 							{
-								if (tokens.size() >= 3)
-								{
-									if (variables.find(tokens[2]) == variables.end())
-										variables[tokens[2]] = variables.size();
-									instr.params[1] = variables[tokens[2]];
-								}
-								else if (tmpl.flags.dupl1)
-								{
-									instr.params[1] = instr.params[0];
-								}
-								else
-									printf("Missing parameter for %s\n", tokens[0].data());
+								if (variables.find(i.params[2]) == variables.end())
+									variables[i.params[2]] = variables.size();
+								instr.params[2] = variables[i.params[2]];
 							}
-							else if (tmpl.flags.type1 == TYPE_ROM)
+							else if (tmpl.flags.type2 == TYPE_ROM)
 							{
-								if (tokens.size() >= 3)
-									instr.params[1] = labels[tokens[2]];
-								else if (tmpl.flags.dupl1)
-									instr.params[1] = instr.params[0];
-								else
-									printf("Missing parameter for %s\n", tokens[0].data());
+								instr.params[2] = labels[i.params[2]];
 							}
-							else if (tmpl.flags.type1 == TYPE_NUM)
+							else if (tmpl.flags.type2 == TYPE_NUM)
 							{
-								if (tokens.size() >= 3)
-									instr.params[1] = std::stoull(tokens[2]);
-								else if (tmpl.flags.dupl1)
-									instr.params[1] = instr.params[0];
-								else
-									printf("Missing parameter for %s\n", tokens[0].data());
-							}
-							if (tmpl.paramCount >= 3)
-							{
-								if (tmpl.flags.type2 == TYPE_REG || tmpl.flags.type2 == TYPE_RAM)
-								{
-									if (tokens.size() >= 4)
-									{
-										if (variables.find(tokens[3]) == variables.end())
-											variables[tokens[3]] = variables.size();
-										instr.params[2] = variables[tokens[3]];
-									}
-									else if (tmpl.flags.dupl2)
-									{
-										instr.params[2] = instr.params[0];
-									}
-									else
-										printf("Missing parameter for %s\n", tokens[0].data());
-								}
-								else if (tmpl.flags.type2 == TYPE_ROM)
-								{
-									if (tokens.size() >= 4)
-										instr.params[2] = labels[tokens[3]];
-									else if (tmpl.flags.dupl1)
-										instr.params[2] = instr.params[0];
-									else
-										printf("Missing parameter for %s\n", tokens[0].data());
-								}
-								else if (tmpl.flags.type2 == TYPE_NUM)
-								{
-									if (tokens.size() >= 4)
-										instr.params[2] = std::stoull(tokens[3]);
-									else if (tmpl.flags.dupl1)
-										instr.params[2] = instr.params[0];
-									else
-										printf("Missing parameter for %s\n", tokens[0].data());
-								}
+								instr.params[2] = std::stoull(i.params[2]);
 							}
 						}
 					}
-					else if (tmpl.paramCount >= 1)
-						printf("Missing parameter for %s\n", tokens[0].data());
-					linesOut.push_back(instr);
 				}
-				else
-					printf("Invalid instr %s\n", tokens[0].data());
 			}
 		}
+
+		linesOut.push_back(instr);
 	}
 
 	file.close();
