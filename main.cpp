@@ -243,6 +243,14 @@ int main(int argc, char** argv)
 
 	file.close();
 
+	if (linesOut.empty() || linesOut.back().opcode != 0x01) // insert halt if not there
+	{
+		Instr instr = { 0 };
+		instr.opcode = 0x01;
+		instr.lineNum = linesOut.size();
+		linesOut.push_back(instr);
+	}
+
 	bool printLineNum = (argc >= 3 && std::string(argv[2]).find('#') != std::string::npos);
 	bool printHex0x = (argc >= 3 && std::string(argv[2]).find('x') != std::string::npos);
 	bool printCopyable = (argc >= 3 && std::string(argv[2]).find('c') != std::string::npos);

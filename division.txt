@@ -1,0 +1,36 @@
+ldi num 24
+ldi denom 7
+ldi shift 1
+ldi result 0
+
+init_loop:
+cmu num denom
+jls div_loop
+jeq div_loop
+cmp denom result
+jls div_loop
+lsh denom denom
+lsh shift shift
+jmp init_loop
+
+div_loop:
+isz num
+jzo end
+isz shift
+jzo end
+
+cmp num denom
+jls div_skip
+
+sub num denom num
+or result shift result
+
+div_skip:
+rsh shift shift
+rsh denom denom
+jmp div_loop
+
+end:
+# quotient @ 0x3
+# remainder @ 0x0
+hlt
