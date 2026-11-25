@@ -3,34 +3,36 @@ ldi denom 7
 ldi shift 1
 ldi result 0
 
-init_loop:
-cmu num denom
-jls div_loop
-jeq div_loop
-cmp denom result
-jls div_loop
-lsh denom
-lsh shift
-jmp init_loop
+loop init_loop
+{
+	cmu num denom
+	jls div_loop
+	jeq div_loop
+	cmp denom result
+	jls div_loop
+	lsh denom
+	lsh shift
+}
 
-div_loop:
-isz num
-jzo end
-isz shift
-jzo end
+loop div_loop
+{
+	isz num
+	jzo exit
+	isz shift
+	jzo exit
 
-cmp num denom
-jls div_skip
+	cmp num denom
+	jls div_action_f
 
-sub num denom
-or result shift
+	if div_action
+	{
+		sub num denom
+		or result shift
+	}
 
-div_skip:
-rsh shift
-rsh denom
-jmp div_loop
+	rsh shift
+	rsh denom
+}
 
-end:
 # quotient @ 0x3
 # remainder @ 0x0
-hlt

@@ -38,6 +38,7 @@ struct InstrInt
 {
 	std::string opcode;
 	size_t lineNum;
+	size_t srcLineNum;
 	std::string params[3];
 };
 
@@ -46,6 +47,15 @@ struct Instr
 	byte opcode;
 	size_t lineNum;
 	size_t params[3];
+};
+
+struct Condition
+{
+	std::string name;
+	bool awaitIfEnd = false;
+	bool awaitElseEnd = false;
+	bool awaitLoopEnd = false;
+	bool afterIf = false;
 };
 
 std::vector<std::string> tokenize(const std::string& line)
@@ -58,7 +68,7 @@ std::vector<std::string> tokenize(const std::string& line)
 
 	while (*ch)
 	{
-		istoken = (*ch != ' ');
+		istoken = (*ch != ' ' && *ch != '\t');
 		if (!wastoken && istoken)
 			start = ch;
 		if (wastoken && !istoken)
@@ -80,6 +90,26 @@ int main(int argc, char** argv)
 		puts("Too few arguments");
 		return 1;
 	}
+
+	std::ifstream file(argv[1]);
+	if (!file)
+	{
+		printf("Unable to open \"%s\"\n", argv[1]);
+		return 1;
+	}
+
+	std::vector<std::vector<std::string>> linesIn;
+	std::string line;
+	while (std::getline(file, line))
+	{
+		size_t commentpos = line.find('#');
+		if (commentpos != std::string::npos) // remove after comment
+			line = line.substr(0, commentpos);
+		std::vector<std::string> tokens = tokenize(line);
+		if (tokens.size())
+			linesIn.push_back(tokens);
+	}
+	file.close();
 
 	std::unordered_map<std::string, InstrTmpl> instrs;
 	instrs["nop"] = InstrTmpl{ 0, 0x00, TYPE_XXX, TYPE_XXX, TYPE_XXX, 0, 0 };
@@ -122,39 +152,123 @@ int main(int argc, char** argv)
 	std::vector<InstrInt> linesInt;
 	std::vector<Instr> linesOut;
 
-	std::ifstream file(argv[1]);
-	if (!file)
+	std::vector<Condition> condStack;
+	for (size_t i = 0; i < linesIn.size(); ++i)
 	{
-		printf("Unable to open \"%s\"\n", argv[1]);
-		return 1;
-	}
-	
-	std::string line;
-	while (std::getline(file, line))
-	{
-		if (line.size())
+		std::vector<std::string>& tokens = linesIn[i];
+		if (tokens.back().find(':') == tokens.back().size() - 1) // assume this is label
 		{
-			size_t commentpos = line.find('#');
-			if (commentpos != std::string::npos) // remove after comment
-				line = line.substr(0, commentpos);
-			std::vector<std::string> tokens = tokenize(line);
-			if (tokens.size() == 1 && tokens[0].find(':') == tokens[0].size() - 1) // assume this is label
+			std::string name = tokens.back().substr(0, tokens.back().size() - 1);
+			labels[name] = linesInt.size();
+		}
+		else if (tokens[0] == "loop" && tokens.size() >= 2)
+		{
+			Condition cond;
+			cond.name = tokens[1];
+			cond.awaitLoopEnd = true;
+			condStack.push_back(cond);
+			labels[tokens[1]] = linesInt.size();
+		}
+		else if (tokens[0] == "if" && tokens.size() >= 2)
+		{
+			Condition cond;
+			cond.name = tokens[1];
+			cond.awaitIfEnd = true;
+			condStack.push_back(cond);
+			labels[tokens[1] + "_t"] = linesInt.size();
+		}
+		else if (tokens[0] == "else" && tokens.size() >= 2)
+		{
+			if (condStack.size() == 0)
 			{
-				std::string name = tokens[0].substr(0, tokens[0].size() - 1);
-				labels[name] = linesInt.size();
+				if (linesInt.size())
+					printf("Else without if @%llu\n", linesInt.back().srcLineNum);
+				else
+					printf("Else without if\n");
 			}
-			else if (tokens.size())
+
+			// if needs jump to avoid else
+			InstrInt instr;
+			instr.lineNum = linesInt.size();
+			instr.srcLineNum = i;
+			instr.opcode = "jmp";
+			instr.params[0] = condStack.back().name + "_after";
+			instr.params[1] = "";
+			instr.params[2] = "";
+			linesInt.push_back(instr);
+
+			labels[tokens[1] + "_f"] = linesInt.size();
+			condStack.back().awaitElseEnd = true;
+			condStack.back().afterIf = false;
+		}
+		else if (condStack.size() && condStack.back().afterIf) // either theres an else, or this thing makes a fake else, no jump needed tho
+		{
+			condStack.back().afterIf = false;
+			labels[condStack.back().name + "_f"] = linesInt.size();
+			labels[condStack.back().name + "_after"] = linesInt.size();
+			condStack.pop_back();
+		}
+		else if (tokens.back().find('}') == tokens.back().size() - 1)
+		{
+			if (condStack.size() == 0)
 			{
-				tokens.resize(4, "");
+				if (linesInt.size())
+					printf("Bracket without if,else,loop @%llu\n", linesInt.back().srcLineNum);
+				else
+					printf("Else without if,else,loop\n");
+			}
+
+			if (condStack.back().awaitIfEnd)
+			{
+				condStack.back().awaitIfEnd = false;
+				condStack.back().afterIf = true;
+				condStack.pop_back();
+			}
+			else if (condStack.back().awaitElseEnd)
+			{
+				condStack.back().awaitElseEnd = false;
+				labels[condStack.back().name + "_after"] = linesInt.size();
+				condStack.pop_back();
+			}
+			else if (condStack.back().awaitLoopEnd)
+			{
+				condStack.back().awaitLoopEnd = false;
 				InstrInt instr;
 				instr.lineNum = linesInt.size();
-				instr.opcode = tokens[0];
-				instr.params[0] = tokens[1];
-				instr.params[1] = tokens[2];
-				instr.params[2] = tokens[3];
+				instr.srcLineNum = i;
+				instr.opcode = "jmp";
+				instr.params[0] = condStack.back().name;
+				instr.params[1] = "";
+				instr.params[2] = "";
 				linesInt.push_back(instr);
+				condStack.pop_back();
 			}
 		}
+		else if (tokens.back().find('{') == tokens.back().size() - 1) {} // not technically neccesary
+		else if (tokens.size())
+		{
+			InstrInt instr;
+			instr.lineNum = linesInt.size();
+			instr.srcLineNum = i;
+			instr.opcode = tokens[0];
+			instr.params[0] = tokens.size() >= 2 ? tokens[1] : "";
+			instr.params[1] = tokens.size() >= 3 ? tokens[2] : "";
+			instr.params[2] = tokens.size() >= 4 ? tokens[3] : "";
+			linesInt.push_back(instr);
+		}
+	}
+
+	if (linesInt.empty() || linesInt.back().opcode != "hlt") // insert halt if not there
+	{
+		labels["exit"] = linesInt.size();
+		InstrInt instr;
+		instr.opcode = "hlt";
+		instr.params[0] = "";
+		instr.params[1] = "";
+		instr.params[2] = "";
+		instr.srcLineNum = linesInt.size();
+		instr.lineNum = linesOut.size();
+		linesInt.push_back(instr);
 	}
 
 	for (auto& i : linesInt)
@@ -162,7 +276,7 @@ int main(int argc, char** argv)
 		Instr instr = { 0 };
 		if (instrs.find(i.opcode) == instrs.end())
 		{
-			printf("Invalid opcode %llu:%s\n", i.lineNum, i.opcode.data());
+			printf("Invalid opcode @%llu:%s\n", i.srcLineNum, i.opcode.data());
 			break;
 		}
 		InstrTmpl tmpl = instrs[i.opcode];
@@ -190,73 +304,63 @@ int main(int argc, char** argv)
 				{
 					instr.params[0] = std::stoull(i.params[0]);
 				}
-				if (tmpl.paramCount >= 2)
+			}
+		}
+		if (tmpl.paramCount >= 2)
+		{
+			if (i.params[1] == "")
+			{
+				if (tmpl.flags.dupl1)
+					instr.params[1] = instr.params[0];
+				else
+					printf("Missing parameter for %s\n", i.opcode.data());
+			}
+			else
+			{
+				if (tmpl.flags.type1 == TYPE_REG || tmpl.flags.type1 == TYPE_RAM)
 				{
-					if (i.params[1] == "")
-					{
-						if (tmpl.flags.dupl1)
-							instr.params[1] = instr.params[0];
-						else
-							printf("Missing parameter for %s\n", i.opcode.data());
-					}
-					else
-					{
-						if (tmpl.flags.type1 == TYPE_REG || tmpl.flags.type1 == TYPE_RAM)
-						{
-							if (variables.find(i.params[1]) == variables.end())
-								variables[i.params[1]] = variables.size();
-							instr.params[1] = variables[i.params[1]];
-						}
-						else if (tmpl.flags.type1 == TYPE_ROM)
-						{
-							instr.params[1] = labels[i.params[1]];
-						}
-						else if (tmpl.flags.type1 == TYPE_NUM)
-						{
-							instr.params[1] = std::stoull(i.params[1]);
-						}
-					}
-					if (tmpl.paramCount >= 3)
-					{
-						if (i.params[2] == "")
-						{
-							if (tmpl.flags.dupl2)
-								instr.params[2] = instr.params[0];
-							else
-								printf("Missing parameter for %s\n", i.opcode.data());
-						}
-						else
-						{
-							if (tmpl.flags.type2 == TYPE_REG || tmpl.flags.type2 == TYPE_RAM)
-							{
-								if (variables.find(i.params[2]) == variables.end())
-									variables[i.params[2]] = variables.size();
-								instr.params[2] = variables[i.params[2]];
-							}
-							else if (tmpl.flags.type2 == TYPE_ROM)
-							{
-								instr.params[2] = labels[i.params[2]];
-							}
-							else if (tmpl.flags.type2 == TYPE_NUM)
-							{
-								instr.params[2] = std::stoull(i.params[2]);
-							}
-						}
-					}
+					if (variables.find(i.params[1]) == variables.end())
+						variables[i.params[1]] = variables.size();
+					instr.params[1] = variables[i.params[1]];
+				}
+				else if (tmpl.flags.type1 == TYPE_ROM)
+				{
+					instr.params[1] = labels[i.params[1]];
+				}
+				else if (tmpl.flags.type1 == TYPE_NUM)
+				{
+					instr.params[1] = std::stoull(i.params[1]);
+				}
+			}
+		}
+		if (tmpl.paramCount >= 3)
+		{
+			if (i.params[2] == "")
+			{
+				if (tmpl.flags.dupl2)
+					instr.params[2] = instr.params[0];
+				else
+					printf("Missing parameter for %s\n", i.opcode.data());
+			}
+			else
+			{
+				if (tmpl.flags.type2 == TYPE_REG || tmpl.flags.type2 == TYPE_RAM)
+				{
+					if (variables.find(i.params[2]) == variables.end())
+						variables[i.params[2]] = variables.size();
+					instr.params[2] = variables[i.params[2]];
+				}
+				else if (tmpl.flags.type2 == TYPE_ROM)
+				{
+					instr.params[2] = labels[i.params[2]];
+				}
+				else if (tmpl.flags.type2 == TYPE_NUM)
+				{
+					instr.params[2] = std::stoull(i.params[2]);
 				}
 			}
 		}
 
-		linesOut.push_back(instr);
-	}
-
-	file.close();
-
-	if (linesOut.empty() || linesOut.back().opcode != 0x01) // insert halt if not there
-	{
-		Instr instr = { 0 };
-		instr.opcode = 0x01;
-		instr.lineNum = linesOut.size();
 		linesOut.push_back(instr);
 	}
 
