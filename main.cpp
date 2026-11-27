@@ -62,7 +62,10 @@ bool isNumber(const std::string& str, size_t* out)
 {
 	try
 	{
-		*out = std::stoull(str, NULL, 0);
+		if (str.find("0b") != std::string::npos)
+			*out = std::stoull(str.substr(2), NULL, 2);
+		else
+			*out = std::stoull(str, NULL, 0);
 		return true;
 	}
 	catch (std::invalid_argument& e)
@@ -310,9 +313,27 @@ int main(int argc, char** argv)
 					if (isNumber(i.params[0], &instr.params[0]));
 					else
 					{
-						if (variables.find(i.params[0]) == variables.end())
-							variables[i.params[0]] = variables.size();
-						instr.params[0] = variables[i.params[0]];
+						if (i.params[0].find('[') != std::string::npos)
+						{
+							size_t start = i.params[0].find('[') + 1;
+							size_t end = i.params[0].find(']');
+							size_t len = std::stoull(i.params[0].substr(start, end - start));
+							std::string name = i.params[0].substr(0, start - 1);
+
+							if (variables.find(name) == variables.end())
+							{
+								variables[name] = variables.size();
+								for (size_t i = 1; i < len; ++i)
+									variables[name + "_" + std::to_string(i)] = variables.size();
+							}
+							instr.params[0] = variables[name];
+						}
+						else
+						{
+							if (variables.find(i.params[0]) == variables.end())
+								variables[i.params[0]] = variables.size();
+							instr.params[0] = variables[i.params[0]];
+						}
 					}
 				}
 				else if (tmpl.flags.type0 == TYPE_ROM)
@@ -323,7 +344,7 @@ int main(int argc, char** argv)
 				}
 				else if (tmpl.flags.type0 == TYPE_NUM)
 				{
-					instr.params[0] = std::stoull(i.params[0], NULL, 0);
+					isNumber(i.params[0], &instr.params[0]);
 				}
 			}
 		}
@@ -363,9 +384,9 @@ int main(int argc, char** argv)
 				else if (tmpl.flags.type2 == TYPE_NUM)
 				{
 					if (i.opcode == "ldi")
-						instr.params[0] = std::stoull(i.params[2], NULL, 0);
+						isNumber(i.params[2], &instr.params[0]);
 					else
-						instr.params[2] = std::stoull(i.params[2], NULL, 0);
+						isNumber(i.params[2], &instr.params[2]);
 				}
 			}
 		}
@@ -398,13 +419,34 @@ int main(int argc, char** argv)
 				}
 				else if (tmpl.flags.type1 == TYPE_NUM)
 				{
-					instr.params[1] = std::stoull(i.params[1], NULL, 0);
+					isNumber(i.params[1], &instr.params[1]);
 				}
 			}
 		}
 
+		// hacky fix for making sure arrays are at the right spots
+		if (i.opcode == "ldi")
+		{
+			if (i.params[2] != "")
+			{
+				if (i.params[0].find('[') != std::string::npos)
+				{
+					size_t start = i.params[0].find('[') + 1;
+					size_t end = i.params[0].find(']');
+					size_t len = std::stoull(i.params[0].substr(start, end - start));
+					std::string name = i.params[0].substr(0, start - 1);
+					size_t val = variables[name];
+					for (size_t i = 1; i < len; ++i)
+						variables[name + "_" + std::to_string(i)] = val + i;
+				}
+			}
+		}
+		
 		linesOut.push_back(instr);
 	}
+
+	for (auto& v : variables)
+		printf("%s: %02zX\n", v.first.data(), v.second);
 
 	bool printLineNum = (argc >= 3 && std::string(argv[2]).find('#') != std::string::npos);
 	bool printHex0x = (argc >= 3 && std::string(argv[2]).find('x') != std::string::npos);

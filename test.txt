@@ -1,56 +1,57 @@
-ldi num 24
-ldi denom 7
-ldi shift 1
-ldi result 0
-
-loop init_loop
-{
-	cmu num denom
-	jls div_loop
-	jeq div_loop
-	cmp denom result
-	jls div_loop
-	lsh denom
-	lsh shift
-}
-
-loop div_loop
-{
-	isz num
-	jzo exit
-	isz shift
-	jzo exit
-
-	cmp num denom
-	jls div_action_f
-
-	if div_action
-	{
-		sub num denom
-		or result shift
-	}
-
-	rsh shift
-	rsh denom
-}
-
+#ldi num 24
+#ldi denom 7
+#ldi shift 1
+#ldi result 0
+#
+#loop init_loop
+#{
+#	cmu num denom
+#	jls div_loop
+#	jeq div_loop
+#	cmp denom result
+#	jls div_loop
+#	lsh denom
+#	lsh shift
+#}
+#
+#loop div_loop
+#{
+#	isz num
+#	jzo exit
+#	isz shift
+#	jzo exit
+#
+#	cmp num denom
+#	jls div_action_f
+#
+#	if div_action
+#	{
+#		sub num denom
+#		or result shift
+#	}
+#
+#	rsh shift
+#	rsh denom
+#}
+#
 # quotient @ 0x3
 # remainder @ 0x0
 
 
-# ldi index 0
-# ldi max 10
-# ldi arr arr
-# loop main
-# {
-# 	cmp index max
-# 	jgr exit
-# 	jeq exit
-# 
-# 	sam 0b100
-# 	mov arr index
-# 	sam 0b000
-# 
-# 	inc arr
-# 	inc index
-# }
+ldi index 1
+ldi max 10
+ldi arr[10] 0
+ldi ptr arr
+loop main
+{
+	cmp index max
+	jgr exit
+	jeq exit
+
+	sam 0b010
+	mov index ptr
+	sam 0b000
+
+	inc ptr
+	inc index
+}
