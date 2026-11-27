@@ -36,3 +36,21 @@ loop div_loop
 
 # quotient @ 0x3
 # remainder @ 0x0
+
+
+# ldi index 0
+# ldi max 10
+# ldi arr arr
+# loop main
+# {
+# 	cmp index max
+# 	jgr exit
+# 	jeq exit
+# 
+# 	sam 0b100
+# 	mov arr index
+# 	sam 0b000
+# 
+# 	inc arr
+# 	inc index
+# }

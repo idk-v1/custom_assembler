@@ -10,7 +10,7 @@ typedef uint8_t byte;
 #define TYPE_ROM 0b01
 #define TYPE_RAM 0b10
 #define TYPE_NUM 0b11
-#define TYPE_XXX 0b00
+#define TYPE_XXX 0b00 // will not interfere with TYPE_REG
 struct InstrFlags
 {
 	// types:
@@ -29,23 +29,23 @@ struct InstrFlags
 
 struct InstrTmpl
 {
-	byte paramCount;
-	byte opcode;
-	InstrFlags flags;
+	byte paramCount = 0;
+	byte opcode = 0;
+	InstrFlags flags = { 0 };
 };
 
 struct InstrInt
 {
 	std::string opcode;
-	size_t lineNum;
-	size_t srcLineNum;
+	size_t lineNum = 0;
+	size_t srcLineNum = 0;
 	std::string params[3];
 };
 
 struct Instr
 {
-	byte opcode;
-	size_t lineNum;
+	byte opcode = 0;
+	size_t lineNum = 0;
 	size_t params[3];
 };
 
@@ -57,6 +57,20 @@ struct Condition
 	bool awaitLoopEnd = false;
 	bool afterIf = false;
 };
+
+bool isNumber(const std::string& str, size_t* out)
+{
+	try
+	{
+		*out = std::stoull(str, NULL, 0);
+		return true;
+	}
+	catch (std::invalid_argument& e)
+	{
+		*out = 0;
+		return false;
+	}
+}
 
 std::vector<std::string> tokenize(const std::string& line)
 {
@@ -141,11 +155,12 @@ int main(int argc, char** argv)
 	instrs["mov"] = InstrTmpl{ 2, 0x1A, TYPE_REG, TYPE_REG, TYPE_XXX, 0, 0 };
 	instrs["lod"] = InstrTmpl{ 2, 0x1B, TYPE_RAM, TYPE_REG, TYPE_XXX, 0, 0 };
 	instrs["sto"] = InstrTmpl{ 2, 0x1C, TYPE_REG, TYPE_RAM, TYPE_XXX, 0, 0 };
-	instrs["ldi"] = InstrTmpl{ 2, 0x1D, TYPE_REG, TYPE_NUM, TYPE_XXX, 0, 0 };
+	instrs["ldi"] = InstrTmpl{ 3, 0x1D, TYPE_REG, TYPE_REG, TYPE_NUM, 0, 1 }; // optional fixed address (param2)
 	instrs["cfl"] = InstrTmpl{ 0, 0x1E, TYPE_XXX, TYPE_XXX, TYPE_XXX, 0, 0 };
 	instrs["ghb"] = InstrTmpl{ 2, 0x1F, TYPE_REG, TYPE_REG, TYPE_XXX, 1, 0 };
 	instrs["glb"] = InstrTmpl{ 2, 0x20, TYPE_REG, TYPE_REG, TYPE_XXX, 1, 0 };
 	instrs["isz"] = InstrTmpl{ 1, 0x21, TYPE_REG, TYPE_XXX, TYPE_XXX, 0, 0 };
+	instrs["sam"] = InstrTmpl{ 1, 0x22, TYPE_NUM, TYPE_XXX, TYPE_XXX, 0, 0 };
 
 	std::unordered_map<std::string, size_t> variables;
 	std::unordered_map<std::string, size_t> labels;
@@ -292,17 +307,65 @@ int main(int argc, char** argv)
 			{
 				if (tmpl.flags.type0 == TYPE_REG || tmpl.flags.type0 == TYPE_RAM)
 				{
-					if (variables.find(i.params[0]) == variables.end())
-						variables[i.params[0]] = variables.size();
-					instr.params[0] = variables[i.params[0]];
+					if (isNumber(i.params[0], &instr.params[0]));
+					else
+					{
+						if (variables.find(i.params[0]) == variables.end())
+							variables[i.params[0]] = variables.size();
+						instr.params[0] = variables[i.params[0]];
+					}
 				}
 				else if (tmpl.flags.type0 == TYPE_ROM)
 				{
-					instr.params[0] = labels[i.params[0]];
+					if (isNumber(i.params[0], &instr.params[0]));
+					else
+						instr.params[0] = labels[i.params[0]];
 				}
 				else if (tmpl.flags.type0 == TYPE_NUM)
 				{
-					instr.params[0] = std::stoull(i.params[0]);
+					instr.params[0] = std::stoull(i.params[0], NULL, 0);
+				}
+			}
+		}
+		// yes, these do need to be out of order
+		// ldi fixed address is 3rd param, needs to modify addr before
+		// rare case of init to pointer of self, with fixed addr
+		if (tmpl.paramCount >= 3) 
+		{
+			if (i.params[2] == "")
+			{
+				if (tmpl.flags.dupl2)
+				{
+					if (i.opcode != "ldi")
+						instr.params[2] = instr.params[0];
+				}
+				else
+					printf("Missing parameter for %s\n", i.opcode.data());
+			}
+			else
+			{
+				if (tmpl.flags.type2 == TYPE_REG || tmpl.flags.type2 == TYPE_RAM)
+				{
+					if (isNumber(i.params[2], &instr.params[2]));
+					else
+					{
+						if (variables.find(i.params[2]) == variables.end())
+							variables[i.params[2]] = variables.size();
+						instr.params[2] = variables[i.params[2]];
+					}
+				}
+				else if (tmpl.flags.type2 == TYPE_ROM)
+				{
+					if (isNumber(i.params[2], &instr.params[2]));
+					else
+						instr.params[2] = labels[i.params[2]];
+				}
+				else if (tmpl.flags.type2 == TYPE_NUM)
+				{
+					if (i.opcode == "ldi")
+						instr.params[0] = std::stoull(i.params[2], NULL, 0);
+					else
+						instr.params[2] = std::stoull(i.params[2], NULL, 0);
 				}
 			}
 		}
@@ -319,44 +382,23 @@ int main(int argc, char** argv)
 			{
 				if (tmpl.flags.type1 == TYPE_REG || tmpl.flags.type1 == TYPE_RAM)
 				{
-					if (variables.find(i.params[1]) == variables.end())
-						variables[i.params[1]] = variables.size();
-					instr.params[1] = variables[i.params[1]];
+					if (isNumber(i.params[1], &instr.params[1]));
+					else
+					{
+						if (variables.find(i.params[1]) == variables.end())
+							variables[i.params[1]] = variables.size();
+						instr.params[1] = variables[i.params[1]];
+					}
 				}
 				else if (tmpl.flags.type1 == TYPE_ROM)
 				{
-					instr.params[1] = labels[i.params[1]];
+					if (isNumber(i.params[1], &instr.params[1]));
+					else
+						instr.params[1] = labels[i.params[1]];
 				}
 				else if (tmpl.flags.type1 == TYPE_NUM)
 				{
-					instr.params[1] = std::stoull(i.params[1]);
-				}
-			}
-		}
-		if (tmpl.paramCount >= 3)
-		{
-			if (i.params[2] == "")
-			{
-				if (tmpl.flags.dupl2)
-					instr.params[2] = instr.params[0];
-				else
-					printf("Missing parameter for %s\n", i.opcode.data());
-			}
-			else
-			{
-				if (tmpl.flags.type2 == TYPE_REG || tmpl.flags.type2 == TYPE_RAM)
-				{
-					if (variables.find(i.params[2]) == variables.end())
-						variables[i.params[2]] = variables.size();
-					instr.params[2] = variables[i.params[2]];
-				}
-				else if (tmpl.flags.type2 == TYPE_ROM)
-				{
-					instr.params[2] = labels[i.params[2]];
-				}
-				else if (tmpl.flags.type2 == TYPE_NUM)
-				{
-					instr.params[2] = std::stoull(i.params[2]);
+					instr.params[1] = std::stoull(i.params[1], NULL, 0);
 				}
 			}
 		}
