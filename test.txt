@@ -1,4 +1,4 @@
-#ldi num 24
+#ldi num 25
 #ldi denom 7
 #ldi shift 1
 #ldi result 0
@@ -34,11 +34,11 @@
 #	rsh denom
 #}
 #
-# quotient @ 0x3
-# remainder @ 0x0
+## quotient @ 0x3
+## remainder @ 0x0
 
 
-ldi index 1
+ldi index 0
 ldi max 10
 ldi arr[10] 0
 ldi ptr arr

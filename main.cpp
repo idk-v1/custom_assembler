@@ -1,8 +1,68 @@
+/*
+    []: optional, uses first operand 
+
+   abbr | full name            | flag in | flag out | Operands
+   -----------------------------------------------------------------------------------------
+	nop | no operation         | None    | None     | None
+	hlt | halt                 | None    | None     | None
+	jmp | jump unconditional   | None    | None     | Address
+	jzo | jump is zero         | Zero    | None     | Address
+	jls | jump if less than    | Less    | None     | Address
+	jgr | jump if greater than | Greater | None     | Address
+	jeq | jump if equal to     | Equal   | None     | Address
+	jov | jump if overflow     | Overflow| None     | Address
+	add | add                  | None    | Zero,Over| Left, Right, [Out]
+	sub | subtract             | None    | Zero,Over| Left, Right, [Out]
+	inc | increment            | None    | Zero,Over| Num, [Out]
+	dec | decrement            | None    | Zero,Over| Num, [Out]
+	mul | multiply             | None    | Zero,Over| Left, Right, [Out, Out+1] *1
+	neg | negate               | None    | Zero     | Num, [Out]
+	lsh | left shift           | None    | Zero     | Num, [Out]
+	rsh | right shift          | None    | Zero     | Num, [Out]
+	rss | signed right shift   | None    | Zero     | Num, [Out]
+	lcl | left cycle shift     | None    | Zero     | Num, [Out]
+	rcl | right cycle shift    | None    | Zero     | Num, [Out]
+	xor | exclusive or         | None    | Zero     | Left, Right, [Out]
+	and | and                  | None    | Zero     | Left, Right, [Out]
+	or  | or                   | None    | Zero     | Left, Right, [Out]
+	inv | invert bits          | None    | Zero     | Num, [Out]
+	cmp | compare              | None    | Ls,Gr,Eq | Left, Right
+	cmu | compare unsigned     | None    | Ls,Gr,Eq | Left, Right
+	mmv | memory move          | None    | None     | Source, Dest *2
+	mov | move                 | None    | None     | Source, Dest
+	lod | load                 | None    | None     | Source, Dest *2
+	sto | store                | None    | None     | Source, Dest *2
+	ldi | load immediate       | None    | None     | Dest, Value or Address of Variable, [Fixed Address] *3
+	cfl | clear flags          | None    | All      | None
+	ghb | get high bit         | None    | None     | Num, [Out]
+	glb | get low bit          | None    | None     | Num, [Out]
+	isz | is zero              | None    | Zero     | Num
+	sam | set address mode     | None    | AddrModes| Bits *4
+
+
+	*1: Writes to Out and Out+1 (low and high)
+	*2: Memory not implemented in sim, only registers (same speed, not point)
+	*3: Load Immediate is special. It has 3 additional options
+		Normal         : ldi var_name num
+		Fixed Address  : ldi var_name num 0xff
+		Address of var : ldi var_name var2
+		Array of values: ldi var_name[10] num 
+	*4: Set Address Mode allows use of pointers
+	    Valid options: 3 bits, 0 meaning default mode, 1 meaning use value as address
+		All 0s is much faster because the signal just passes thru
+		Any being 1 has to wait until all that are needed are stored from registers
+
+*/
+
+
+
+
+
 #include <fstream>
 #include <iostream>
 #include <vector>
 #include <string>
-#include <unordered_map>
+#include <map>
 
 typedef uint8_t byte;
 
@@ -10,7 +70,7 @@ typedef uint8_t byte;
 #define TYPE_ROM 0b01
 #define TYPE_RAM 0b10
 #define TYPE_NUM 0b11
-#define TYPE_XXX 0b00 // will not interfere with TYPE_REG
+#define TYPE_XXX 0b00 // use for not used values will not interfere with TYPE_REG
 struct InstrFlags
 {
 	// types:
@@ -128,7 +188,7 @@ int main(int argc, char** argv)
 	}
 	file.close();
 
-	std::unordered_map<std::string, InstrTmpl> instrs;
+	std::map<std::string, InstrTmpl> instrs;
 	instrs["nop"] = InstrTmpl{ 0, 0x00, TYPE_XXX, TYPE_XXX, TYPE_XXX, 0, 0 };
 	instrs["hlt"] = InstrTmpl{ 0, 0x01, TYPE_XXX, TYPE_XXX, TYPE_XXX, 0, 0 };
 	instrs["jmp"] = InstrTmpl{ 1, 0x02, TYPE_ROM, TYPE_XXX, TYPE_XXX, 0, 0 };
@@ -165,8 +225,8 @@ int main(int argc, char** argv)
 	instrs["isz"] = InstrTmpl{ 1, 0x21, TYPE_REG, TYPE_XXX, TYPE_XXX, 0, 0 };
 	instrs["sam"] = InstrTmpl{ 1, 0x22, TYPE_NUM, TYPE_XXX, TYPE_XXX, 0, 0 };
 
-	std::unordered_map<std::string, size_t> variables;
-	std::unordered_map<std::string, size_t> labels;
+	std::map<std::string, size_t> variables;
+	std::map<std::string, size_t> labels;
 	std::vector<InstrInt> linesInt;
 	std::vector<Instr> linesOut;
 
