@@ -1,10 +1,10 @@
 /*
-    []: optional, uses first operand 
+	[]: optional, uses first operand
 
    abbr | full name            | flag in | flag out | Operands
    -----------------------------------------------------------------------------------------
-	nop | no operation         | None    | None     | None
-	hlt | halt                 | None    | None     | None
+	nop | no operation         | None    | None     |
+	hlt | halt                 | None    | None     |
 	jmp | jump unconditional   | None    | None     | Address
 	jzo | jump is zero         | Zero    | None     | Address
 	jls | jump if less than    | Less    | None     | Address
@@ -28,30 +28,40 @@
 	inv | invert bits          | None    | Zero     | Num, [Out]
 	cmp | compare              | None    | Ls,Gr,Eq | Left, Right
 	cmu | compare unsigned     | None    | Ls,Gr,Eq | Left, Right
-	mmv | memory move          | None    | None     | Source, Dest *2
-	mov | move                 | None    | None     | Source, Dest
-	lod | load                 | None    | None     | Source, Dest *2
-	sto | store                | None    | None     | Source, Dest *2
-	ldi | load immediate       | None    | None     | Dest, Value or Address of Variable, [Fixed Address] *3
-	cfl | clear flags          | None    | All      | None
+	mmv | memory move          | None    | None     | Dest, Source
+	mov | move                 | None    | None     | Dest, Source
+	lod | load                 | None    | None     | Dest, Source
+	sto | store                | None    | None     | Dest, Source
+	ldi | load immediate       | None    | None     | Dest, Value or Address of Variable *2
+	cfl | clear flags          | None    | All      |
 	ghb | get high bit         | None    | None     | Num, [Out]
 	glb | get low bit          | None    | None     | Num, [Out]
 	isz | is zero              | None    | Zero     | Num
-	sam | set address mode     | None    | AddrModes| Bits *4
+	sam | set address mode     | None    | AddrModes| Bits *3
+	psh | push value           | None    | None     | Value or Address of Variable, Name *4
+	pop | pop value            | None    | None     | Name *4
+	cal | call function        | None    | None     | Address, [param1], [param2] *5
+	ret | return from function | None    | None     | [Value] *6
 
 
 	*1: Writes to Out and Out+1 (low and high)
-	*2: Memory not implemented in sim, only registers (same speed, not point)
-	*3: Load Immediate is special. It has 3 additional options
-		Normal         : ldi var_name num
-		Fixed Address  : ldi var_name num 0xff
-		Address of var : ldi var_name var2
-		Array of values: ldi var_name[10] num 
-	*4: Set Address Mode allows use of pointers
-	    Valid options: 3 bits, 0 meaning default mode, 1 meaning use value as address
+	*2: Load Immediate can be used with the address of a variable for the immediate
+	*3: Set Address Mode allows use of pointers
+		Valid options: 3 bits, 0 meaning default mode, 1 meaning use value as address
 		All 0s is much faster because the signal just passes thru
 		Any being 1 has to wait until all that are needed are stored from registers
-
+	*4: Push and pop do not use a name, the name is just for the assembler to use
+		Increments/decrements the stack pointer
+	*5: Call pushes the current instruction address onto the call stack,
+		then jumps to the supplied address. Saves stack pointer to stack as well
+		Call takes up to 2 optional values to use as parameters for the function,
+		loading them into addresses sp+1 and sp+2.
+		Additional parameters must be loaded into other registers.
+		The return value of the function is the first value pushed to the stack.
+		Will default to parameters being 0 if not used
+	*6: Return pops from the call stack and returns to there.
+		Also resets sp to what it was at the start of the call, keeping the return value
+		Defaults to 0 if not used
 */
 
 
@@ -162,7 +172,7 @@ std::vector<std::string> tokenize(const std::string& line)
 
 int main(int argc, char** argv)
 {
-	if (0&&argc < 2)
+	if (0 && argc < 2)
 	{
 		puts("Too few arguments");
 		return 1;
@@ -210,7 +220,7 @@ int main(int argc, char** argv)
 	instrs["rcl"] = InstrTmpl{ 2, 0x12, TYPE_REG, TYPE_REG, TYPE_XXX, 1, 0 };
 	instrs["xor"] = InstrTmpl{ 3, 0x13, TYPE_REG, TYPE_REG, TYPE_REG, 0, 1 };
 	instrs["and"] = InstrTmpl{ 3, 0x14, TYPE_REG, TYPE_REG, TYPE_REG, 0, 1 };
-	instrs["or" ] = InstrTmpl{ 3, 0x15, TYPE_REG, TYPE_REG, TYPE_REG, 0, 1 };
+	instrs["or"] = InstrTmpl{ 3, 0x15, TYPE_REG, TYPE_REG, TYPE_REG, 0, 1 };
 	instrs["inv"] = InstrTmpl{ 2, 0x16, TYPE_REG, TYPE_REG, TYPE_XXX, 1, 0 };
 	instrs["cmp"] = InstrTmpl{ 2, 0x17, TYPE_REG, TYPE_REG, TYPE_XXX, 0, 0 };
 	instrs["cmu"] = InstrTmpl{ 2, 0x18, TYPE_REG, TYPE_REG, TYPE_XXX, 0, 0 };
@@ -411,7 +421,7 @@ int main(int argc, char** argv)
 		// yes, these do need to be out of order
 		// ldi fixed address is 3rd param, needs to modify addr before
 		// rare case of init to pointer of self, with fixed addr
-		if (tmpl.paramCount >= 3) 
+		if (tmpl.paramCount >= 3)
 		{
 			if (i.params[2] == "")
 			{
@@ -501,7 +511,7 @@ int main(int argc, char** argv)
 				}
 			}
 		}
-		
+
 		linesOut.push_back(instr);
 	}
 
@@ -518,35 +528,35 @@ int main(int argc, char** argv)
 			if (argc >= 3 && printLineNum && printHex0x)
 			{
 				printf("0x%02zX 0x%02hhX 0x%02zX 0x%02zX 0x%02zX\n",
-					linesOut[i].lineNum, 
+					linesOut[i].lineNum,
 					linesOut[i].opcode,
-					linesOut[i].params[0], 
-					linesOut[i].params[1], 
+					linesOut[i].params[0],
+					linesOut[i].params[1],
 					linesOut[i].params[2]);
 			}
 			else if (argc >= 3 && printHex0x)
 			{
 				printf("0x%02hhX 0x%02zX 0x%02zX 0x%02zX\n",
 					linesOut[i].opcode,
-					linesOut[i].params[0], 
-					linesOut[i].params[1], 
+					linesOut[i].params[0],
+					linesOut[i].params[1],
 					linesOut[i].params[2]);
 			}
 			else if (argc >= 3 && printLineNum)
 			{
 				printf("%02zX %02hhX %02zX %02zX %02zX\n",
-					linesOut[i].lineNum, 
+					linesOut[i].lineNum,
 					linesOut[i].opcode,
-					linesOut[i].params[0], 
-					linesOut[i].params[1], 
+					linesOut[i].params[0],
+					linesOut[i].params[1],
 					linesOut[i].params[2]);
 			}
 			else
 			{
 				printf("%02hhX %02zX %02zX %02zX\n",
 					linesOut[i].opcode,
-					linesOut[i].params[0], 
-					linesOut[i].params[1], 
+					linesOut[i].params[0],
+					linesOut[i].params[1],
 					linesOut[i].params[2]);
 			}
 		}
@@ -554,7 +564,7 @@ int main(int argc, char** argv)
 	else
 	{
 		for (size_t i = 0; i < linesOut.size(); ++i)
-			printf("0x%02hhX%s", linesOut[i].opcode, 
+			printf("0x%02hhX%s", linesOut[i].opcode,
 				i + 1 == linesOut.size() ? "" : ", ");
 		printf("\n");
 		for (size_t ii = 0; ii < 3; ++ii)
