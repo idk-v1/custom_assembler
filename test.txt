@@ -48,10 +48,27 @@ loop main
 	jgr exit
 	jeq exit
 
-	sam 0b010
-	mov index ptr
+	sam 0b001
+	mov ptr index
 	sam 0b000
 
 	inc ptr
 	inc index
 }
+
+
+## (a / b) * (c / d)
+## (25 / 5) * (100 / 20)
+#ldi sp 0 0
+#ldi sptmp 0 1
+#ldi par0 0 2
+#ldi par1 0 3
+#ldi ret 0 4
+#
+#ldi sptmp 5
+#add sp sptmp
+#
+#ldi a 25
+#ldi b 5
+#ldi c 100
+#ldi d 20
